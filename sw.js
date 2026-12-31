@@ -1,27 +1,31 @@
-// Only the notebook shell is cached. No Drive requests or Google sign-in pages.
-const root = self.registration.scope
-const home = new URL('index.html',root).href
-const namePrefix = 'january-shell:'+root+'|'
-const cacheName = namePrefix+'2.0.0'
-self.addEventListener('install', event => event.waitUntil((async()=>{
- const response=await fetch(home,{cache:'reload'})
- if(!response.ok||!response.headers.get('content-type')?.includes('text/html'))throw Error('Notebook unavailable')
- await (await caches.open(cacheName)).put(home,response)
+const root=self.registration.scope, prefix='baikal:'+root+':', key=prefix+'v13'
+const assets=['index.html','icon.png','manifest.webmanifest'].map(path=>new URL(path,root).href)
+self.addEventListener('install',event=>event.waitUntil((async()=>{
+ const cache=await caches.open(key)
+ await cache.addAll(assets.map(url=>new Request(url,{cache:'reload'})))
  await self.skipWaiting()
 })()))
-self.addEventListener('activate', event=>event.waitUntil((async()=>{
- for (const key of await caches.keys()) if(key.startsWith(namePrefix)&&key!==cacheName)await caches.delete(key)
+self.addEventListener('activate',event=>event.waitUntil((async()=>{
+ for(const old of await caches.keys())if(old.startsWith(prefix)&&old!==key)await caches.delete(old)
  await self.clients.claim()
 })()))
+self.addEventListener('message',event=>{
+ if(event.data==='state11')event.waitUntil((async()=>{
+ const cache=await caches.open(key)
+ const ready=(await Promise.all(assets.map(url=>cache.match(url)))).every(Boolean)
+ event.ports[0].postMessage(ready?'ready11':'fail11')
+ })())
+})
 self.addEventListener('fetch',event=>{
- const request=event.request, url=new URL(request.url)
- if(request.method!=='GET'||request.mode!=='navigate'||![root,home].includes(url.origin+url.pathname))return
+ if(event.request.method!=='GET')return
+ const url=new URL(event.request.url)
+ url.search='';url.hash=''
+ const target=url.href===root?assets[0]:url.href
+ if(!assets.includes(target))return
  event.respondWith((async()=>{
- const store=await caches.open(cacheName)
- const saved=await store.match(home)
- if(saved)return saved
- const response=await fetch(home)
- if(response.ok)await store.put(home,response.clone())
- return response
+ const cache=await caches.open(key)
+ const hit=await cache.match(target)
+ if(hit)return hit
+ return fetch(event.request)
  })())
 })
