@@ -1,31 +1,45 @@
-const root=self.registration.scope, prefix='baikal:'+root+':', key=prefix+'v13'
-const assets=['index.html','icon.png','manifest.webmanifest'].map(path=>new URL(path,root).href)
-self.addEventListener('install',event=>event.waitUntil((async()=>{
- const cache=await caches.open(key)
- await cache.addAll(assets.map(url=>new Request(url,{cache:'reload'})))
+// January Notes 2.6. Only static public app files are cached.
+// Never intercept Google authorization, Drive, or notebook data.
+const base = self.registration.scope
+const home = new URL("index.html",base).href
+const own = "january-shell:"+base+"|"
+const cacheId = own+"2.6.4"
+const assets = ["icon-192.png","icon-512.png","manifest.webmanifest"].map(p=>new URL(p,base).href)
+const valid = r=>r && r.ok && !r.redirected && r.headers.get("content-type")?.includes("text/html")
+self.addEventListener("install",e=>e.waitUntil((async()=>{
+ const fresh=await fetch(home,{cache:"reload"})
+ if(!valid(fresh))throw Error("Unable to load January Notes")
+ const storage=await caches.open(cacheId)
+ await storage.put(home,fresh)
+ await Promise.all(assets.map(async address=>{
+  try{const item=await fetch(address,{cache:"reload"});if(item.ok)await storage.put(address,item)}catch{}
+ }))
  await self.skipWaiting()
 })()))
-self.addEventListener('activate',event=>event.waitUntil((async()=>{
- for(const old of await caches.keys())if(old.startsWith(prefix)&&old!==key)await caches.delete(old)
+self.addEventListener("activate",e=>e.waitUntil((async()=>{
+ for(const name of await caches.keys())if(name.startsWith(own)&&name!==cacheId)await caches.delete(name)
  await self.clients.claim()
 })()))
-self.addEventListener('message',event=>{
- if(event.data==='state11')event.waitUntil((async()=>{
- const cache=await caches.open(key)
- const ready=(await Promise.all(assets.map(url=>cache.match(url)))).every(Boolean)
- event.ports[0].postMessage(ready?'ready11':'fail11')
- })())
-})
-self.addEventListener('fetch',event=>{
- if(event.request.method!=='GET')return
- const url=new URL(event.request.url)
- url.search='';url.hash=''
- const target=url.href===root?assets[0]:url.href
- if(!assets.includes(target))return
- event.respondWith((async()=>{
- const cache=await caches.open(key)
- const hit=await cache.match(target)
- if(hit)return hit
- return fetch(event.request)
+self.addEventListener("fetch",e=>{
+ const r=e.request,u=new URL(r.url),url=u.origin+u.pathname
+ if(r.method!=="GET")return
+ if(assets.includes(url)){
+  e.respondWith(caches.open(cacheId).then(async storage=>(await storage.match(url))||fetch(r)))
+  return
+ }
+ if(r.mode!=="navigate"||![base,home].includes(url))return
+ e.respondWith((async()=>{
+  const storage=await caches.open(cacheId),saved=await storage.match(home)
+  const controller=new AbortController()
+  const wait=saved?setTimeout(()=>controller.abort(),3800):null
+  try{
+   const fresh=await fetch(home,{cache:"no-cache",signal:controller.signal})
+   if(!valid(fresh))return saved||fresh
+   try{await storage.put(home,fresh.clone())}catch{}
+   return fresh
+  }catch(err){
+   if(saved)return saved
+   throw err
+  }finally{clearTimeout(wait)}
  })())
 })
