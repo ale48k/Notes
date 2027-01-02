@@ -1,9 +1,9 @@
-// January Notes 2.6. Only static public app files are cached.
+// January Notes 2.7.1. Only static public app files are cached.
 // Never intercept Google authorization, Drive, or notebook data.
 const base = self.registration.scope
 const home = new URL("index.html",base).href
 const own = "january-shell:"+base+"|"
-const cacheId = own+"2.6.4"
+const cacheId = own+"2.7.1"
 const assets = ["icon-192.png","icon-512.png","manifest.webmanifest"].map(p=>new URL(p,base).href)
 const valid = r=>r && r.ok && !r.redirected && r.headers.get("content-type")?.includes("text/html")
 self.addEventListener("install",e=>e.waitUntil((async()=>{
